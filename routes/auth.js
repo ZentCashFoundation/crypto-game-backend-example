@@ -297,4 +297,87 @@ router.post("/deleteaccount", auth, async (req, res) => {
   }
 });
 
+router.get("/profile", auth, async (req, res) => {
+  const userId = req.user.id;
+  try {
+    const [profile] = await pool.query(
+        "SELECT users.id, users.username, users.email, kyc_verifications.id AS kyc_id, kyc_verifications.country, kyc_verifications.city, kyc_verifications.postal_code, kyc_verifications.address_line1, kyc_verifications.status, kyc_verifications.first_name, kyc_verifications.last_name, kyc_verifications.date_of_birth, kyc_verifications.nationality, kyc_verifications.document_type, kyc_verifications.document_country, kyc_verifications.document_expire, kyc_verifications.created_at, kyc_verifications.updated_at, kyc_verifications.verified_at, kyc_verifications.rejected_at, kyc_verifications.rejection_reason FROM users LEFT JOIN kyc_verifications ON kyc_verifications.user_id = users.id WHERE users.id = ? ORDER BY kyc_verifications.created_at DESC",
+        [userId]
+      );
+
+    res.json({
+        success: true,
+        profile
+    });
+  } catch (error) {
+    console.error(err);
+     res.status(500).json({ error: "Error" });
+  }  
+});
+
+router.post("/profile/kyc", auth, async (req, res) => {
+  const userId = req.user.id;
+
+  const {
+    country,
+    city,
+    postal_code,
+    address_line1,
+    first_name,
+    last_name,
+    date_of_birth,
+    nationality,
+    document_type,
+    document_country,
+    document_expire
+  } = req.body;
+
+  try {
+    const [profile_kyc] = await pool.query(
+      `INSERT INTO kyc_verifications (
+        user_id,
+        status,
+        country,
+        city,
+        postal_code,
+        address_line1,
+        first_name,
+        last_name,
+        date_of_birth,
+        nationality,
+        document_type,
+        document_country,
+        document_expire
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        userId,
+        "pending",
+        country ?? null,
+        city ?? null,
+        postal_code ?? null,
+        address_line1 ?? null,
+        first_name ?? null,
+        last_name ?? null,
+        date_of_birth ?? null,
+        nationality ?? null,
+        document_type ?? null,
+        document_country ?? null,
+        document_expire ?? null
+      ]
+    );
+
+    res.json({
+      success: true,
+      profile_kyc
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      success: false,
+      error: "Error"
+    });
+  }
+});
+
 module.exports = router;

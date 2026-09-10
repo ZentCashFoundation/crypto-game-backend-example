@@ -14,6 +14,32 @@ CREATE TABLE IF NOT EXISTS users (
   deleted_at DATETIME DEFAULT NULL
 );
 
+CREATE TABLE IF NOT EXISTS kyc_verifications ( 
+  id bigint(20) UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id int(11) NOT NULL,
+  status enum('pending','under_review','verified','rejected') NOT NULL DEFAULT 'pending',
+  first_name varchar(100) DEFAULT NULL,
+  last_name varchar(100) DEFAULT NULL,
+  date_of_birth date DEFAULT NULL,
+  nationality varchar(60) DEFAULT NULL,
+  address_line1 varchar(255) DEFAULT NULL,
+  city varchar(100) DEFAULT NULL,
+  postal_code varchar(20) DEFAULT NULL,
+  country varchar(60) DEFAULT NULL,
+  document_type enum('passport','national_id','driving_license') DEFAULT NULL,
+  document_country varchar(60) DEFAULT NULL,
+  document_expire datetime DEFAULT NULL,
+  verified_at datetime DEFAULT NULL,
+  rejected_at datetime DEFAULT NULL,
+  rejection_reason varchar(500) DEFAULT NULL,
+  reviewed_by int(11) DEFAULT NULL,
+  created_at datetime NOT NULL DEFAULT current_timestamp(),
+  updated_at datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  UNIQUE KEY uq_kyc_user (user_id),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+)
+
+
 /**
 *
 * Tables for game ecosystem
@@ -94,6 +120,7 @@ CREATE TABLE IF NOT EXISTS exchange_assets (
   network_default VARCHAR(20) DEFAULT 'mainnet',
   rpc_url VARCHAR(255),
   decimals INT DEFAULT 8,
+  facial_decimals INT DEFAULT 8,
   contract_address VARCHAR(255),
   requires_memo BOOLEAN DEFAULT 0,
   confirmations_required INT DEFAULT 3,

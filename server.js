@@ -21,6 +21,7 @@ const orderRoutes = require("./routes/exchange/order");
 const tradeRoutes = require("./routes/exchange/trade");
 const auditRoutes = require("./routes/exchange/audit");
 const listingRoutes = require("./routes/exchange/listing");
+const adminRoutes = require("./routes/exchange/admin");
 const candleFillerService = require("./services/candleFillerService")();
 const marketStatsService = require("./services/marketStatsService")(pool);
 const marketUpdater =  require("./services/marketUpdater")(pool, marketStatsService);
@@ -41,6 +42,7 @@ app.use("/api/exchange/order", orderRoutes);
 app.use("/api/exchange/trade", tradeRoutes);
 app.use("/api/exchange/audit", auditRoutes);
 app.use("/api/exchange/listing", listingRoutes);
+app.use("/api/exchange/admin", adminRoutes);
 
 app.get("/", (req, res) => {
   res.json({ message: "Crypto Game Backend Example API Running" });
@@ -81,7 +83,7 @@ setInterval(async () => {
     console.error(err);
   }
 
-}, 15000);
+}, 150000);
 
 setInterval(async () => {
 
@@ -94,7 +96,7 @@ setInterval(async () => {
     console.error(err);
   }
 
-}, 15000);
+}, 150000);
 
 setInterval(async () => {
 
@@ -110,7 +112,7 @@ setInterval(async () => {
     );
   }
 
-}, 30000);
+}, 300000);
 
 setInterval(async () => {
 
@@ -133,4 +135,4 @@ const listingWatcher = require("./services/listingWatcher")(pool);
 
 setInterval(() => {
   listingWatcher.scanListingPayments();
-}, 3000); 
+}, 600000); // ajusta el intervalo según cómo tengas los demás
