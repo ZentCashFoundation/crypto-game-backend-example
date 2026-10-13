@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS kyc_verifications (
   document_type enum('passport','national_id','driving_license') DEFAULT NULL,
   document_country varchar(60) DEFAULT NULL,
   document_expire datetime DEFAULT NULL,
+  document_path varchar(255) DEFAULT NULL,
   verified_at datetime DEFAULT NULL,
   rejected_at datetime DEFAULT NULL,
   rejection_reason varchar(500) DEFAULT NULL,

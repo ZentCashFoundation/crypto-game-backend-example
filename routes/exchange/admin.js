@@ -4,6 +4,17 @@ const auth = require("../../middleware/auth");
 const pool = require("../../db");
 const axios = require("axios");
 const crypto = require("crypto");
+require("dotenv").config();
+const multer = require("multer");
+const fs = require("fs");
+const path = require("path");
+const { encrypt, decrypt } = require("../../utils/kycCrypto");
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: 10 * 1024 * 1024
+    }
+});
 
 router.post("/asset/add", auth, async (req, res) => {
     const {
@@ -339,6 +350,214 @@ router.get("/market/getlist", auth, async (req, res) => {
 
     } catch (err) {
         console.error("ERROR INSERT:", err);
+
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+router.get("/user/kyc", auth, async (req, res) => {
+
+    const userId = req.user.id;
+
+    try {
+
+        // Comprobar que es admin
+        const [userCheck] = await pool.query(
+            "SELECT role FROM users WHERE id = ?",
+            [userId]
+        );
+
+        const user = userCheck[0];
+
+        if (!user || user.role !== "admin") {
+            return res.status(403).json({
+                error: "Forbidden"
+            });
+        }
+
+
+        // Obtener todos los KYC
+        const [kycs] = await pool.query(
+            `SELECT users.id, users.username, users.email, users.active, users.role, kyc_verifications.id AS kyc_id, kyc_verifications.country, kyc_verifications.city, kyc_verifications.postal_code, kyc_verifications.address_line1, kyc_verifications.status, kyc_verifications.first_name, kyc_verifications.last_name, kyc_verifications.date_of_birth, kyc_verifications.nationality, kyc_verifications.document_type, kyc_verifications.document_country, kyc_verifications.document_expire, kyc_verifications.document_path, kyc_verifications.created_at, kyc_verifications.updated_at, kyc_verifications.verified_at, kyc_verifications.rejected_at, kyc_verifications.rejection_reason FROM users LEFT JOIN kyc_verifications ON kyc_verifications.user_id = users.id ORDER BY kyc_verifications.created_at DESC`
+        );
+
+
+        return res.json({
+            success: true,
+            users: kycs
+        });
+
+    } catch (error) {
+
+        console.error("ERROR GET KYC:", error);
+
+        return res.status(500).json({
+            success: false,
+            error: "Internal server error"
+        });
+    }
+});
+
+router.get("/user/kyc/:userId/document", auth, async (req, res) => {
+
+    const adminId = req.user.id;
+    const userId = req.params.userId;
+
+    try {
+
+        // Comprobar admin
+        const [adminCheck] = await pool.query(
+            "SELECT role FROM users WHERE id = ?",
+            [adminId]
+        );
+
+        const admin = adminCheck[0];
+
+        if (!admin || admin.role !== "admin") {
+            return res.status(403).json({
+                error: "Forbidden"
+            });
+        }
+
+        // Buscar KYC del usuario
+        const [kycCheck] = await pool.query(
+            `SELECT document_path
+             FROM kyc_verifications
+             WHERE user_id = ?`,
+            [userId]
+        );
+
+        const kyc = kycCheck[0];
+
+        if (!kyc) {
+            return res.status(404).json({
+                error: "KYC not found"
+            });
+        }
+
+        if (!kyc.document_path) {
+            return res.status(404).json({
+                error: "Document not found"
+            });
+        }
+
+        // Construir ruta
+        const filePath = path.join(
+            __dirname,
+            "../../private/documents/kyc",
+            kyc.document_path
+        );
+
+        // Leer cifrado
+        const encryptedDocument = fs.readFileSync(filePath);
+
+        // Descifrar
+        const document = decrypt(encryptedDocument);
+
+        // Enviar
+        res.send(document);
+
+    } catch (error) {
+
+        console.error("ERROR GET KYC DOCUMENT:", error);
+
+        res.status(500).json({
+            error: "Internal server error"
+        });
+    }
+});
+
+router.delete("/user/kyc/delete", auth, async (req, res) => {
+
+    const userId = req.user.id;
+    const { targetUserId } = req.body;
+
+    try {
+
+        // Comprobar que es admin
+        const [userCheck] = await pool.query(
+            "SELECT role FROM users WHERE id = ?",
+            [userId]
+        );
+
+        const user = userCheck[0];
+
+        if (!user || user.role !== "admin") {
+            return res.status(403).json({
+                error: "Forbidden"
+            });
+        }
+
+
+        // Obtener todos los KYC
+        const [kycs] = await pool.query(
+            `DELETE FROM kyc_verifications WHERE user_id = ?`,
+            [targetUserId]
+        );
+
+
+        return res.json({
+            success: true
+        });
+
+    } catch (error) {
+
+        console.error("ERROR DELETE KYC:", error);
+
+        return res.status(500).json({
+            success: false
+        });
+    }
+});
+
+router.post("/user/kyc/modify", auth, async (req, res) => {
+    const {
+        field,
+        value,
+        user_id
+    } = req.body;
+
+    const userId = req.user.id;
+
+    const [userCheck] = await pool.query(
+        "SELECT role FROM users WHERE id = ?",
+        [userId]
+    );
+        
+    const user = userCheck[0];
+        
+    if (!user || user.role !== "admin") {
+        return res.status(403).json({ error: "Forbidden" });
+    }
+
+    if (user_id.length === 0 || value.length === 0 || field.length === 0) { 
+        return res.status(403).json({ error: "Mandatory Field, Value and User ID" });
+    }
+
+    try {
+
+        if (field === "username" || field === "email" || field === "active" || field === "role") {
+            const [rows] = await pool.query(
+                `UPDATE users SET \`${field}\` = ? WHERE id = ?`,
+                [value, user_id]
+            );
+        } else {
+            const [rows] = await pool.query(
+                `UPDATE kyc_verifications SET \`${field}\` = ? WHERE user_id = ?`,
+                [value, user_id]
+            );
+        }
+
+        res.json({ success: true,
+                   user_id,
+                   field,
+                   value 
+         });
+
+    } catch (err) {
+        console.error("ERROR UPDATE:", err);
 
         res.status(500).json({
             error: err.message

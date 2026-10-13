@@ -8,6 +8,18 @@ const dns = require("dns").promises;
 const chalk = require("chalk");
 const auth = require("../middleware/auth");
 require("dotenv").config();
+const multer = require("multer");
+const fs = require("fs");
+const path = require("path");
+const { encrypt, decrypt } = require("../utils/kycCrypto");
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: 10 * 1024 * 1024
+    }
+});
+
+
 
 /** 
  * Feature:
@@ -119,7 +131,7 @@ router.post("/login", async (req, res) => {
 
   try {
     const [users] = await pool.query(
-      "SELECT id, email, username, password, active FROM users WHERE email = ?",
+      "SELECT id, email, username, password, role, active FROM users WHERE email = ?",
       [email]
     );
 
@@ -182,6 +194,7 @@ router.post("/login", async (req, res) => {
       id: user.id,
       email: user.email,
       username: user.username,
+      role: user.role,
       token
     });
 
@@ -315,7 +328,7 @@ router.get("/profile", auth, async (req, res) => {
   }  
 });
 
-router.post("/profile/kyc", auth, async (req, res) => {
+router.post("/profile/kyc", auth, upload.single("document"), async (req, res) => {
   const userId = req.user.id;
 
   const {
@@ -332,7 +345,34 @@ router.post("/profile/kyc", auth, async (req, res) => {
     document_expire
   } = req.body;
 
+  const [userCheck] = await pool.query(
+        "SELECT * FROM kyc_verifications WHERE user_id = ?",
+        [userId]
+  );
+
+  if (userCheck.length >= 1) {
+    return res.status(403).json({
+        error: "It already has a pending verification."
+    });
+  }
+
+  if (!req.file) {
+    return res.status(400).json({ error: "Document Mandatory"});
+  }
+
   try {
+
+    // Cifrar documento
+    const encryptedDocument = encrypt(req.file.buffer);
+
+    // Nombre del archivo
+    const filename = `${req.user.id}-${Date.now()}.enc`;
+
+    const filePath = path.join(__dirname, "../private/documents/kyc", filename);
+    
+    // Guardar documento cifrado
+    fs.writeFileSync(filePath, encryptedDocument);
+    
     const [profile_kyc] = await pool.query(
       `INSERT INTO kyc_verifications (
         user_id,
@@ -347,8 +387,9 @@ router.post("/profile/kyc", auth, async (req, res) => {
         nationality,
         document_type,
         document_country,
-        document_expire
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        document_expire,
+        document_path
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         userId,
         "pending",
@@ -362,7 +403,8 @@ router.post("/profile/kyc", auth, async (req, res) => {
         nationality ?? null,
         document_type ?? null,
         document_country ?? null,
-        document_expire ?? null
+        document_expire ?? null,
+        filename
       ]
     );
 
