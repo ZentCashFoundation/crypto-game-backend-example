@@ -1,12 +1,12 @@
 {
   "name": "crypto-game-backend-example",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "description": "Example of a basic backend for a gaming platform to integrate Zent Cash Wallet-API.",
   "main": "server.js",
   "type": "commonjs",
   "scripts": {
-    "start": "node server.js",
-    "dev": "nodemon server.js"
+    "start": "node server.js --all",
+    "dev": "nodemon server.js --all"
   },
   "dependencies": {
     "axios": "^1.6.0",
@@ -19,7 +19,8 @@
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.3.0",
     "mysql2": "^3.9.0",
-    "zentcash-utils": "^1.0.20"
+    "nodemailer": "^10.6.8",
+    "zentcash-utils": "^1.0.21"
   },
   "devDependencies": {
     "nodemon": "^3.0.3"

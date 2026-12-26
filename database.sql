@@ -14,6 +14,18 @@ CREATE TABLE IF NOT EXISTS users (
   deleted_at DATETIME DEFAULT NULL
 );
 
+CREATE TABLE IF NOT EXISTS email_verifications (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    token VARCHAR(64) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NOT NULL,
+    verified_at DATETIME DEFAULT NULL,
+    UNIQUE KEY unique_token (token),
+    UNIQUE KEY unique_user (user_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS kyc_verifications ( 
   id bigint(20) UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id int(11) NOT NULL,
@@ -38,8 +50,7 @@ CREATE TABLE IF NOT EXISTS kyc_verifications (
   updated_at datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   UNIQUE KEY uq_kyc_user (user_id),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-)
-
+);
 
 /**
 *
@@ -55,7 +66,7 @@ CREATE TABLE IF NOT EXISTS game_wallets (
   payment_id CHAR(64) UNIQUE NOT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (user_id) REFERENCES users(id)
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 /* This table stores the processed payments to prevent double processing. */
@@ -385,22 +396,19 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 );
 
 /* Insert assets */
-INSERT INTO exchange_assets (ticker, name, type) VALUES
-('BTC', 'Bitcoin', 'UTXO'),
-('LTC', 'Litecoin', 'UTXO'),
-('ZTC', 'ZentCash', 'TURTLENOTE'),
-('XMR', 'Monero', 'CRYPTONOTE'),
-('ETH', 'Ethereum', 'ACCOUNT'),
-('USDT', 'Tether', 'ACCOUNT');
+INSERT INTO exchange_assets (ticker, name, type, network_default, rpc_url, decimals, facial_decimals, explorer_url, deposit_enabled, withdraw_enabled, trade_enabled, maintenance_mode, min_deposit, min_withdraw, withdraw_fee, icon_url) VALUES
+('BTC', 'Bitcoin', 'UTXO', 'mainnet', 'superblockchain.zapto.org:19063', 8, 8, 'https://mempool.space/', 1, 1, 1, 0, 0.00001, 0.00005, 0.00005, 'https://s2.coinmarketcap.com/static/img/coins/64x64/1.png'),
+('LTC', 'Litecoin', 'UTXO', 'mainnet', 'superblockchain.zapto.org:19072', 8, 8, 'https://litecoinspace.org/', 1, 1, 1, 0, 0.001, 0.01, 0.01, 'https://s2.coinmarketcap.com/static/img/coins/64x64/2.png'),
+('XMR', 'Monero', 'CRYPTONOTE', 'mainnet', 'superblockchain.zapto.org:30004', 12, 8, 'https://localmonero.co', 1, 1, 1, 0, 0.0000, 0.0010, 0.0005, 'https://s2.coinmarketcap.com/static/img/coins/64x64/328.png');
 
 /* Insert initial market price for ZTC_LTC pair */
 INSERT INTO exchange_market_prices (pair, last_price, bid_price, ask_price)
 VALUES (
-  'ZTC_LTC',
+  'LTC_BTC',
   0.000000000005,
   0.000000000004,
   0.000000000006
 );
 
 INSERT INTO exchange_markets (pair, base_asset, quote_asset, is_active, maker_fee, taker_fee) 
-VALUES ('ZTC_BTC', 'ZTC', 'BTC', 1, 0.02, 0.02), ('ZTC_LTC', 'ZTC', 'LTC', 1, 0.02, 0.02), ('ZTC_XMR', 'ZTC', 'XMR', 1, 0.02, 0.02);
+VALUES ('LTC_BTC', 'LTC', 'BTC', 1, 0.02, 0.02);

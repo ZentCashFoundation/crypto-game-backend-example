@@ -1,64 +1,88 @@
 const express = require("express");
 const cors = require("cors");
 const chalk = require("chalk");
-const http = require('http');
+const http = require("http");
 const https = require("https");
 const fs = require("fs");
 
 require("dotenv").config();
 const pool = require("./db");
-const balanceService = require("./services/balanceService")(pool);
-const depositWatcher = require("./services/depositWatcher")(pool, balanceService);
-const withdrawalProcessor = require("./services/withdrawalProcessor")(pool, balanceService);
-const withdrawalWatcher =  require("./services/withdrawalWatcher")(pool);
-const authRoutes = require("./routes/auth");
-const gameswalletRoutes = require("./routes/games/wallet");
-const gamesgameRoutes = require("./routes/games/game");
-const assetRoutes = require("./routes/exchange/asset")
-const exchangemarketRoutes = require("./routes/exchange/market");
-const exchangewalletRoutes = require("./routes/exchange/wallet");
-const orderRoutes = require("./routes/exchange/order");
-const tradeRoutes = require("./routes/exchange/trade");
-const auditRoutes = require("./routes/exchange/audit");
-const listingRoutes = require("./routes/exchange/listing");
-const adminRoutes = require("./routes/exchange/admin");
-const candleFillerService = require("./services/candleFillerService")();
-const marketStatsService = require("./services/marketStatsService")(pool);
-const marketUpdater =  require("./services/marketUpdater")(pool, marketStatsService);
+
+// ---- Flags ----
+const args = process.argv.slice(2);
+const ENABLE_ALL = args.includes("--all");
+const ENABLE_GAME_API = ENABLE_ALL || args.includes("--game");
+const ENABLE_EXCHANGE = ENABLE_ALL || args.includes("--exchange");
+
+if (!ENABLE_GAME_API && !ENABLE_EXCHANGE) {
+  console.error("Use at least one of: --all, --game, --exchange");
+  process.exit(1);
+}
 
 const app = express();
 app.set("trust proxy", 1);
 app.use(cors());
 app.use(express.json());
 
-// Routes
-app.use("/api/auth", authRoutes);
-app.use("/api/games/wallet", gameswalletRoutes);
-app.use("/api/games/game", gamesgameRoutes);
-app.use("/api/exchange/asset", assetRoutes);
-app.use("/api/exchange/market", exchangemarketRoutes);
-app.use("/api/exchange/wallet", exchangewalletRoutes);
-app.use("/api/exchange/order", orderRoutes);
-app.use("/api/exchange/trade", tradeRoutes);
-app.use("/api/exchange/audit", auditRoutes);
-app.use("/api/exchange/listing", listingRoutes);
-app.use("/api/exchange/admin", adminRoutes);
+// ---- Common ----
+app.use("/api/auth", require("./routes/auth"));
 
 app.get("/", (req, res) => {
-  res.json({ message: "Crypto Game Backend Example API Running" });
+  res.json({ message: "Crypto Backend Running" });
 });
 
-app.get("/api/exchange", (req, res) => {
-  res.json({ message: "Crypto Exchange Backend" });
-});
+// ---- Game ----
+if (ENABLE_GAME_API) {
+  app.use("/api/games/wallet", require("./routes/games/wallet"));
+  app.use("/api/games/game", require("./routes/games/game"));
+  console.log(chalk.cyan("Game API enabled"));
+}
 
-if (process.env.SSL_PRIVATEKEY && process.env.SSL_FULLCHAIN) {
-  var sslOptions = {
-    key: fs.readFileSync(process.env.SSL_PRIVATEKEY),
-    cert: fs.readFileSync(process.env.SSL_FULLCHAIN)
-  };
-}  
+// ---- Exchange ----
+if (ENABLE_EXCHANGE) {
+  app.use("/api/exchange/asset", require("./routes/exchange/asset"));
+  app.use("/api/exchange/market", require("./routes/exchange/market"));
+  app.use("/api/exchange/wallet", require("./routes/exchange/wallet"));
+  app.use("/api/exchange/order", require("./routes/exchange/order"));
+  app.use("/api/exchange/trade", require("./routes/exchange/trade"));
+  app.use("/api/exchange/audit", require("./routes/exchange/audit"));
+  app.use("/api/exchange/listing", require("./routes/exchange/listing"));
+  app.use("/api/exchange/admin", require("./routes/exchange/admin"));
 
+  app.get("/api/exchange", (req, res) => {
+    res.json({ message: "Crypto Exchange Backend" });
+  });
+
+ // Services and periodic tasks of the exchange
+  const balanceService = require("./services/balanceService")(pool);
+  const depositWatcher = require("./services/depositWatcher")(pool, balanceService);
+  const withdrawalProcessor = require("./services/withdrawalProcessor")(pool, balanceService);
+  const withdrawalWatcher = require("./services/withdrawalWatcher")(pool);
+  const candleFillerService = require("./services/candleFillerService")();
+  const marketStatsService = require("./services/marketStatsService")(pool);
+  const marketUpdater = require("./services/marketUpdater")(pool, marketStatsService);
+  const listingWatcher = require("./services/listingWatcher")(pool);
+
+  const every = (ms, label, fn) =>
+    setInterval(async () => {
+      try {
+        await fn();
+      } catch (err) {
+        console.error(`[${label}]`, err);
+      }
+    }, ms);
+
+  every(150000, "DEPOSIT WATCHER", () => depositWatcher.scanDeposits());
+  every(150000, "WITHDRAWAL PROCESSOR", () => withdrawalProcessor.processWithdrawals());
+  every(300000, "WITHDRAW WATCHER FATAL ERROR", () => withdrawalWatcher.scanWithdrawalConfirmations());
+  every(900 * 1000, "candle filler error", () => candleFillerService.fillCandles(pool));
+  every(10000, "MARKET UPDATER", () => marketUpdater.updateMarketTable());
+  every(600000, "LISTING WATCHER", () => listingWatcher.scanListingPayments());
+
+  console.log(chalk.cyan("Exchange enabled"));
+}
+
+// ---- Server ----
 const PORT_SSL = process.env.PORT_SSL || 3000;
 const PORT = process.env.PORT || 3001;
 
@@ -67,72 +91,11 @@ http.createServer(app).listen(PORT, () => {
 });
 
 if (process.env.SSL_PRIVATEKEY && process.env.SSL_FULLCHAIN) {
+  const sslOptions = {
+    key: fs.readFileSync(process.env.SSL_PRIVATEKEY),
+    cert: fs.readFileSync(process.env.SSL_FULLCHAIN),
+  };
   https.createServer(sslOptions, app).listen(PORT_SSL, () => {
     console.log(chalk.green.bold(`🔒 HTTPS Server running on port ${PORT_SSL}`));
   });
 }
-
-setInterval(async () => {
-
-  try {
-
-    await depositWatcher.scanDeposits();
-
-  } catch (err) {
-
-    console.error(err);
-  }
-
-}, 150000);
-
-setInterval(async () => {
-
-  try {
-
-    await withdrawalProcessor.processWithdrawals();
-
-  } catch (err) {
-
-    console.error(err);
-  }
-
-}, 150000);
-
-setInterval(async () => {
-
-  try {
-
-    await withdrawalWatcher.scanWithdrawalConfirmations();
-
-  } catch (err) {
-
-    console.error(
-      "[WITHDRAW WATCHER FATAL ERROR]",
-      err
-    );
-  }
-
-}, 300000);
-
-setInterval(async () => {
-
-  try {
-    await candleFillerService.fillCandles(pool);
-
-  } catch (err) {
-    console.error("candle filler error:", err);
-  }
-
-}, 900 * 1000);
-setInterval(() => {
-
-  marketUpdater.updateMarketTable()
-    .catch(console.error);
-
-}, 10000);
-
-const listingWatcher = require("./services/listingWatcher")(pool);
-
-setInterval(() => {
-  listingWatcher.scanListingPayments();
-}, 600000); // ajusta el intervalo según cómo tengas los demás

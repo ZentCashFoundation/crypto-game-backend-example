@@ -11,6 +11,7 @@ require("dotenv").config();
 const multer = require("multer");
 const fs = require("fs");
 const path = require("path");
+const { sendVerificationEmail } = require("../services/emailService");
 const { encrypt, decrypt } = require("../utils/kycCrypto");
 const upload = multer({
     storage: multer.memoryStorage(),
@@ -87,11 +88,21 @@ router.post("/register", async (req, res) => {
     const username = `Anonymous-${Date.now()}`;
 
     const [userResult] = await connection.query(
-      "INSERT INTO users (email, username, password, role, active) VALUES (?, ?, ?, 'user', 1)",
+      "INSERT INTO users (email, username, password, role, active) VALUES (?, ?, ?, 'user', 0)",
       [email, username, hashedPassword]
     );
 
     const userId = userResult.insertId;
+
+    const token = crypto.randomBytes(32).toString("hex");
+
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+
+    await connection.query(`INSERT INTO email_verifications (user_id, token, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 24 HOUR))`,
+    [userId, tokenHash]
+    );
+
+    await sendVerificationEmail(email, token);
 
     const paymentId = crypto
       .createHash("sha256")
@@ -420,6 +431,86 @@ router.post("/profile/kyc", auth, upload.single("document"), async (req, res) =>
       error: "Error"
     });
   }
+});
+
+router.get("/verify-email", async (req, res) => {
+
+    const { token } = req.query;
+
+    if (typeof token !== "string" ||
+        !/^[a-f0-9]{64}$/.test(token)) {
+        return res.status(400).json({
+            error: "Invalid token"
+        });
+    }
+
+    const tokenHash = crypto
+        .createHash("sha256")
+        .update(token)
+        .digest("hex");
+
+    const connection = await pool.getConnection();
+
+    try {
+
+        await connection.beginTransaction();
+
+        const [rows] = await connection.query(
+            `SELECT user_id
+             FROM email_verifications
+             WHERE token = ?
+               AND expires_at > NOW()
+               AND verified_at IS NULL
+             FOR UPDATE`,
+            [tokenHash]
+        );
+
+        if (!rows.length) {
+            await connection.rollback();
+
+            return res.status(400).json({
+                error: "Invalid or expired token"
+            });
+        }
+
+        const userId = rows[0].user_id;
+
+        await connection.query(
+            `UPDATE users
+             SET active = 1
+             WHERE id = ?`,
+            [userId]
+        );
+
+        await connection.query(
+            `UPDATE email_verifications
+             SET verified_at = NOW()
+             WHERE user_id = ?`,
+            [userId]
+        );
+
+        await connection.commit();
+
+        return res.json({
+            success: true,
+            message: "Account activated successfully"
+        });
+
+    } catch (err) {
+
+        await connection.rollback();
+        console.error(err);
+
+        return res.status(500).json({
+            error: "Internal server error"
+        });
+
+    } finally {
+
+        connection.release();
+
+    }
+
 });
 
 module.exports = router;
