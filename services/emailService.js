@@ -30,6 +30,22 @@ async function sendVerificationEmail(email, token) {
     });
 }
 
+async function deleteUnverifiedUsers(pool) {
+
+    const [result] = await pool.query(`
+        DELETE u
+        FROM users u
+        INNER JOIN email_verifications ev
+            ON u.id = ev.user_id
+        WHERE u.active = 0
+          AND ev.verified_at IS NULL
+          AND ev.expires_at < NOW()
+    `);
+
+    return result.affectedRows;
+}
+
 module.exports = {
-    sendVerificationEmail
+    sendVerificationEmail,
+    deleteUnverifiedUsers
 };

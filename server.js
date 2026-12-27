@@ -62,6 +62,7 @@ if (ENABLE_EXCHANGE) {
   const marketStatsService = require("./services/marketStatsService")(pool);
   const marketUpdater = require("./services/marketUpdater")(pool, marketStatsService);
   const listingWatcher = require("./services/listingWatcher")(pool);
+  const { deleteUnverifiedUsers } = require("./services/emailService");
 
   const every = (ms, label, fn) =>
     setInterval(async () => {
@@ -74,10 +75,11 @@ if (ENABLE_EXCHANGE) {
 
   every(150000, "DEPOSIT WATCHER", () => depositWatcher.scanDeposits());
   every(150000, "WITHDRAWAL PROCESSOR", () => withdrawalProcessor.processWithdrawals());
-  every(300000, "WITHDRAW WATCHER FATAL ERROR", () => withdrawalWatcher.scanWithdrawalConfirmations());
-  every(900 * 1000, "candle filler error", () => candleFillerService.fillCandles(pool));
+  every(300000, "WITHDRAWAL WATCHER", () => withdrawalWatcher.scanWithdrawalConfirmations());
+  every(900000, "CANDLE FILLER", () => candleFillerService.fillCandles(pool));
   every(10000, "MARKET UPDATER", () => marketUpdater.updateMarketTable());
   every(600000, "LISTING WATCHER", () => listingWatcher.scanListingPayments());
+  every(3600000, "UNVERIFIED USERS CLEANUP", () => deleteUnverifiedUsers(pool));
 
   console.log(chalk.cyan("Exchange enabled"));
 }
